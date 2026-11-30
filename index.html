@@ -78,8 +78,8 @@ code{background:var(--bg);padding:1px 6px;border-radius:5px;font-size:.88em}
 
   <section class="card">
     <label for="text">Teks</label>
-    <textarea id="text" maxlength="4000" placeholder="Tulis teks yang ingin diucapkan. Bahasa Indonesia, Inggris, dan bahasa lain didukung."></textarea>
-    <div class="meta"><span>Maksimal 4.000 karakter</span><span id="count">0</span></div>
+    <textarea id="text" maxlength="1500" placeholder="Tulis teks yang ingin diucapkan. Bahasa Indonesia, Inggris, dan bahasa lain didukung."></textarea>
+    <div class="meta"><span>Maksimal 1.500 karakter</span><span id="count">0</span></div>
 
     <div class="row" style="grid-template-columns:1fr">
       <div>
@@ -125,13 +125,25 @@ $("text").oninput = () => $("count").textContent = $("text").value.length.toLoca
 function showErr(msg){ const e=$("err"); e.textContent=msg; e.style.display=msg?"block":"none"; }
 
 function pcmToWav(b64, rate){
-  const bin = atob(b64), len = bin.length, buf = new ArrayBuffer(44+len), v = new DataView(buf);
+  const bin = atob(b64);
+  const n = bin.length >> 1;                         // jumlah sampel 16-bit (byte ganjil diabaikan)
+  const fin = Math.min(n, Math.round(rate*0.01));    // fade-in 10 ms
+  const fout = Math.min(n, Math.round(rate*0.08));   // fade-out 80 ms
+  const pad = Math.round(rate*0.25);                 // jeda hening 250 ms di akhir
+  const total = n + pad, len = total*2;
+  const buf = new ArrayBuffer(44+len), v = new DataView(buf);
   const w = (o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
   w(0,"RIFF"); v.setUint32(4,36+len,true); w(8,"WAVE"); w(12,"fmt ");
   v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
   v.setUint32(24,rate,true); v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
   w(36,"data"); v.setUint32(40,len,true);
-  const u8 = new Uint8Array(buf, 44); for(let i=0;i<len;i++) u8[i]=bin.charCodeAt(i);
+  for(let i=0;i<n;i++){
+    let s = ((bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8)) << 16) >> 16;
+    if(i < fin) s = Math.round(s * (i/fin));
+    const k = n - i;
+    if(k <= fout) s = Math.round(s * (k/fout));
+    v.setInt16(44+2*i, s, true);
+  }
   return new Blob([buf],{type:"audio/wav"});
 }
 
