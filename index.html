@@ -124,25 +124,58 @@ try{ const c = localStorage.getItem("manto_code"); if(c) $("code").value = c; }c
 $("text").oninput = () => $("count").textContent = $("text").value.length.toLocaleString("id-ID");
 function showErr(msg){ const e=$("err"); e.textContent=msg; e.style.display=msg?"block":"none"; }
 
+function trimNoiseTail(s, rate){
+  // Model kadang menambahkan semburan derau keras setelah jeda sunyi di akhir. Potong bila terdeteksi.
+  const fr = Math.round(rate*0.01), nf = Math.floor(s.length/fr);
+  if(nf < 40) return s;
+  const rms = new Float64Array(nf), hf = new Float64Array(nf);
+  for(let i=0;i<nf;i++){
+    let e=0, d=0;
+    for(let j=i*fr;j<(i+1)*fr;j++){ e+=s[j]*s[j]; if(j>0){ const q=s[j]-s[j-1]; d+=q*q; } }
+    rms[i]=Math.sqrt(e/fr); hf[i]=d/(e+1);
+  }
+  const thr = Math.max(...rms)*0.02;
+  let L = nf-1; while(L>=0 && rms[L]<=thr) L--;
+  if(L < 0) return s;
+  let A = L, G = 0;
+  for(;;){
+    while(A>0 && rms[A-1]>thr) A--;
+    G = 0; while(A-G-1>=0 && rms[A-G-1]<=thr) G++;
+    if(G > 0 && G < 6 && A-G-1 >= 0){ A = A-G-1; continue; }   // celah pendek = satu semburan yang sama
+    break;
+  }
+  const S = A - G;                                  // awal jeda sunyi sebelum semburan
+  let h = 0, c = 0;
+  for(let i=A;i<=L;i++) if(rms[i]>thr){ h += hf[i]; c++; }
+  h /= Math.max(c,1);
+  if(S > 0 && G >= 12 && (L-A+1) <= 35 && h > 0.6)
+    return s.subarray(0, (S + Math.min(G, 8))*fr);
+  return s;
+}
+
 function pcmToWav(b64, rate){
-  const bin = atob(b64);
-  const n = bin.length >> 1;                         // jumlah sampel 16-bit (byte ganjil diabaikan)
-  const fin = Math.min(n, Math.round(rate*0.01));    // fade-in 10 ms
-  const fout = Math.min(n, Math.round(rate*0.08));   // fade-out 80 ms
-  const pad = Math.round(rate*0.25);                 // jeda hening 250 ms di akhir
-  const total = n + pad, len = total*2;
-  const buf = new ArrayBuffer(44+len), v = new DataView(buf);
-  const w = (o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  const bin = atob(b64), n0 = bin.length >> 1;
+  let s = new Int16Array(n0), sum = 0;
+  for(let i=0;i<n0;i++){ s[i] = ((bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8)) << 16) >> 16; sum += s[i]; }
+  const dc = Math.round(sum/n0);                       // buang offset DC
+  for(let i=0;i<n0;i++) s[i] = Math.max(-32768, Math.min(32767, s[i]-dc));
+  s = trimNoiseTail(s, rate);
+  const n = s.length;
+  const fin = Math.min(n, Math.round(rate*0.01));      // fade-in 10 ms
+  const fout = Math.min(n, Math.round(rate*0.08));     // fade-out 80 ms
+  const pad = Math.round(rate*0.25);                   // jeda hening 250 ms
+  const len = (n+pad)*2, buf = new ArrayBuffer(44+len), v = new DataView(buf);
+  const w = (o,str)=>[...str].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
   w(0,"RIFF"); v.setUint32(4,36+len,true); w(8,"WAVE"); w(12,"fmt ");
   v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
   v.setUint32(24,rate,true); v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
   w(36,"data"); v.setUint32(40,len,true);
   for(let i=0;i<n;i++){
-    let s = ((bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8)) << 16) >> 16;
-    if(i < fin) s = Math.round(s * (i/fin));
+    let x = s[i];
+    if(i < fin) x = Math.round(x*(i/fin));
     const k = n - i;
-    if(k <= fout) s = Math.round(s * (k/fout));
-    v.setInt16(44+2*i, s, true);
+    if(k <= fout) x = Math.round(x*(k/fout));
+    v.setInt16(44+2*i, x, true);
   }
   return new Blob([buf],{type:"audio/wav"});
 }
