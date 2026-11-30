@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manto Voice</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0B7A83">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Manto Voice">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#EEF3F4; --card:#FFFFFF; --ink:#14202B; --mute:#5B6B78; --line:#D4DEE2;
+  --accent:#0B7A83; --accent-ink:#FFFFFF; --warn:#B3261E; --bar:#0B7A83;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#0F1A21; --card:#16252E; --ink:#E6EEF1; --mute:#93A5B0; --line:#27404C;
+    --accent:#3CC3CE; --accent-ink:#06242A; --warn:#FF8A80; --bar:#3CC3CE; color-scheme: dark; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+main{max-width:640px;margin:0 auto;padding:32px 18px 56px}
+h1{font-family:"Bricolage Grotesque",system-ui,sans-serif;font-weight:800;font-size:2.4rem;
+  letter-spacing:-.02em;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 24px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+label{display:block;font-weight:600;font-size:.92rem;margin-bottom:6px}
+textarea,input,select{width:100%;font:inherit;color:var(--ink);background:transparent;
+  border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+textarea{min-height:150px;resize:vertical}
+textarea:focus,input:focus,select:focus,button:focus-visible,summary:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+@media(max-width:480px){.row{grid-template-columns:1fr}}
+.meta{display:flex;justify-content:space-between;color:var(--mute);font-size:.85rem;margin-top:6px}
+.keyrow{display:flex;gap:8px}
+.keyrow button{width:auto;padding:0 14px;background:transparent;color:var(--ink);
+  border:1px solid var(--line);font-weight:600}
+.check{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.88rem;color:var(--mute)}
+.check input{width:auto}
+button{font:inherit;cursor:pointer;border-radius:8px}
+#go{width:100%;margin-top:16px;padding:13px;border:0;font-weight:700;font-size:1.02rem;
+  background:var(--accent);color:var(--accent-ink)}
+#go:disabled{opacity:.6;cursor:wait}
+#err{color:var(--warn);margin-top:12px;font-size:.92rem;display:none}
+.wave{display:flex;align-items:center;justify-content:center;gap:4px;height:64px;margin:4px 0 14px}
+.wave i{display:block;width:5px;height:10px;border-radius:3px;background:var(--bar);opacity:.35;
+  transition:opacity .2s}
+.playing .wave i{opacity:1;animation:pulse .9s ease-in-out infinite;animation-delay:calc(var(--i)*55ms)}
+@keyframes pulse{0%,100%{height:10px}50%{height:calc(18px + (var(--i)*37 % 40)*1px)}}
+@media (prefers-reduced-motion: reduce){.playing .wave i{animation:none;height:30px}}
+audio{width:100%}
+#dl{display:inline-block;margin-top:10px;color:var(--accent);font-weight:600}
+#out{display:none}
+details summary{cursor:pointer;font-weight:700}
+details ol{padding-left:20px;margin:12px 0 0}
+details li{margin-bottom:8px}
+a{color:var(--accent)}
+code{background:var(--bg);padding:1px 6px;border-radius:5px;font-size:.88em}
+</style>
+</head>
+<body>
+<main>
+  <h1>Manto Voice</h1>
+  <p class="sub">Ubah teks jadi suara. Ketik, pilih suara, lalu dengarkan.</p>
+
+  <section class="card" id="codeCard" style="display:none">
+    <label for="code">Kode akses</label>
+    <input id="code" type="password" placeholder="Masukkan kode akses dari pemilik aplikasi" autocomplete="off">
+  </section>
+
+  <section class="card">
+    <label for="text">Teks</label>
+    <textarea id="text" maxlength="4000" placeholder="Tulis teks yang ingin diucapkan. Bahasa Indonesia, Inggris, dan bahasa lain didukung."></textarea>
+    <div class="meta"><span>Maksimal 4.000 karakter</span><span id="count">0</span></div>
+
+    <div class="row" style="grid-template-columns:1fr">
+      <div>
+        <label for="voice">Suara</label>
+        <select id="voice"></select>
+      </div>
+    </div>
+    <div style="margin-top:14px">
+      <label for="style">Gaya bicara (opsional)</label>
+      <input id="style" placeholder="Contoh: ramah dan ceria, atau tenang dan pelan">
+    </div>
+
+    <button id="go" type="button">Ucapkan</button>
+    <div id="err" role="alert"></div>
+  </section>
+
+  <section class="card" id="out">
+    <div class="wave" aria-hidden="true"></div>
+    <audio id="player" controls></audio>
+    <a id="dl" download="manto-voice.wav">Unduh audio (.wav)</a>
+  </section>
+
+  <p class="sub" style="text-align:center;font-size:.85rem">Suara dibuat oleh Google Gemini. Jangan masukkan data pribadi atau rahasia.</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const F = "Perempuan", M = "Laki-laki";
+const VOICES = [
+  ["Achernar",F],["Achird",M],["Algenib",M],["Algieba",M],["Alnilam",M],["Aoede",F],
+  ["Autonoe",F],["Callirrhoe",F],["Charon",M],["Despina",F],["Enceladus",M],["Erinome",F],
+  ["Fenrir",M],["Gacrux",F],["Iapetus",M],["Kore",F],["Laomedeia",F],["Leda",F],
+  ["Orus",M],["Pulcherrima",F],["Puck",M],["Rasalgethi",M],["Sadachbia",M],["Sadaltager",M],
+  ["Schedar",M],["Sulafat",F],["Umbriel",M],["Vindemiatrix",F],["Zephyr",F],["Zubenelgenubi",M]
+];
+VOICES.forEach(([n,g]) => $("voice").add(new Option(`${n} (${g})`, n)));
+$("voice").value = "Kore";
+$("player").parentElement.querySelector(".wave").innerHTML =
+  Array.from({length:28},(_, i)=>`<i style="--i:${i+1}"></i>`).join("");
+
+try{ const c = localStorage.getItem("manto_code"); if(c) $("code").value = c; }catch(e){}
+$("text").oninput = () => $("count").textContent = $("text").value.length.toLocaleString("id-ID");
+function showErr(msg){ const e=$("err"); e.textContent=msg; e.style.display=msg?"block":"none"; }
+
+function pcmToWav(b64, rate){
+  const bin = atob(b64), len = bin.length, buf = new ArrayBuffer(44+len), v = new DataView(buf);
+  const w = (o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  w(0,"RIFF"); v.setUint32(4,36+len,true); w(8,"WAVE"); w(12,"fmt ");
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,rate,true); v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+  w(36,"data"); v.setUint32(40,len,true);
+  const u8 = new Uint8Array(buf, 44); for(let i=0;i<len;i++) u8[i]=bin.charCodeAt(i);
+  return new Blob([buf],{type:"audio/wav"});
+}
+
+$("go").onclick = async () => {
+  showErr("");
+  const text = $("text").value.trim();
+  if(!text) return showErr("Teks masih kosong. Tulis dulu teks yang ingin diucapkan.");
+  const code = $("code").value.trim();
+  const btn = $("go"); btn.disabled = true; btn.textContent = "Membuat suara…";
+  try{
+    const res = await fetch("/api/tts",{
+      method:"POST",
+      headers:{ "Content-Type":"application/json", "x-access-code": code },
+      body: JSON.stringify({ text, voice:$("voice").value, style:$("style").value.trim() })
+    });
+    let data = {}; try{ data = await res.json(); }catch(e){}
+    if(!res.ok){
+      if(data.needCode) $("codeCard").style.display = "block";
+      throw new Error(data.error || "Permintaan gagal. Pastikan aplikasi dibuka lewat link hosting, bukan file lokal.");
+    }
+    try{ if(code) localStorage.setItem("manto_code", code); }catch(e){}
+    const rate = parseInt((String(data.mimeType).match(/rate=(\d+)/)||[])[1] || "24000", 10);
+    const url = URL.createObjectURL(pcmToWav(data.audio, rate));
+    const pl = $("player"); pl.src = url; $("dl").href = url;
+    $("out").style.display = "block";
+    pl.play().catch(()=>{});
+  }catch(e){
+    showErr(e.message);
+  }finally{
+    btn.disabled = false; btn.textContent = "Ucapkan";
+  }
+};
+
+const pl = $("player"), outCard = $("out");
+pl.onplay = () => outCard.classList.add("playing");
+pl.onpause = pl.onended = () => outCard.classList.remove("playing");
+
+if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
