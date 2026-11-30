@@ -64,6 +64,12 @@ details ol{padding-left:20px;margin:12px 0 0}
 details li{margin-bottom:8px}
 a{color:var(--accent)}
 code{background:var(--bg);padding:1px 6px;border-radius:5px;font-size:.88em}
+[hidden]{display:none!important}
+.tabs{display:flex;gap:8px;margin-bottom:16px}
+.tab{flex:1;padding:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font-weight:600}
+.tab[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.spk{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.spk .row{margin-top:8px}
 </style>
 </head>
 <body>
@@ -77,21 +83,47 @@ code{background:var(--bg);padding:1px 6px;border-radius:5px;font-size:.88em}
   </section>
 
   <section class="card">
-    <label for="text">Teks</label>
-    <textarea id="text" maxlength="1500" placeholder="Tulis teks yang ingin diucapkan. Bahasa Indonesia, Inggris, dan bahasa lain didukung."></textarea>
-    <div class="meta"><span>Maksimal 1.500 karakter</span><span id="count">0</span></div>
+    <div class="tabs" role="tablist">
+      <button class="tab" id="tabSingle" role="tab" aria-selected="true" type="button">Satu suara</button>
+      <button class="tab" id="tabDialog" role="tab" aria-selected="false" type="button">Dialog</button>
+    </div>
 
-    <div class="row" style="grid-template-columns:1fr">
-      <div>
+    <div id="singleBox">
+      <label for="text">Teks</label>
+      <textarea id="text" maxlength="1500" placeholder="Tulis teks yang ingin diucapkan. Bahasa Indonesia, Inggris, dan bahasa lain didukung."></textarea>
+      <div style="margin-top:14px">
         <label for="voice">Suara</label>
         <select id="voice"></select>
       </div>
-    </div>
-    <div style="margin-top:14px">
-      <label for="style">Gaya bicara (opsional)</label>
-      <input id="style" placeholder="Contoh: ramah dan ceria, atau tenang dan pelan">
+      <div style="margin-top:14px">
+        <label for="style">Gaya bicara (opsional)</label>
+        <input id="style" placeholder="Contoh: ramah dan ceria, atau tenang dan pelan">
+      </div>
     </div>
 
+    <div id="dialogBox" hidden>
+      <div class="spk">
+        <label for="n1">Penutur 1</label>
+        <input id="n1" value="Rina" maxlength="16" placeholder="Nama (satu kata)">
+        <div class="row">
+          <div><label for="v1">Suara</label><select id="v1"></select></div>
+          <div><label for="s1">Gaya (opsional)</label><input id="s1" placeholder="Contoh: ceria"></div>
+        </div>
+      </div>
+      <div class="spk">
+        <label for="n2">Penutur 2</label>
+        <input id="n2" value="Budi" maxlength="16" placeholder="Nama (satu kata)">
+        <div class="row">
+          <div><label for="v2">Suara</label><select id="v2"></select></div>
+          <div><label for="s2">Gaya (opsional)</label><input id="s2" placeholder="Contoh: tenang"></div>
+        </div>
+      </div>
+      <label for="script">Naskah dialog</label>
+      <textarea id="script" maxlength="1500" placeholder="Rina: Halo Budi, apa kabar?&#10;Budi: Baik, Rin. Kamu sendiri gimana?&#10;Rina: Baik juga. Yuk kita mulai."></textarea>
+      <p class="meta" style="display:block;margin:6px 0 0">Awali tiap baris dengan nama penutur dan titik dua. Maksimal 2 penutur.</p>
+    </div>
+
+    <div class="meta"><span>Maksimal 1.500 karakter</span><span id="count">0</span></div>
     <button id="go" type="button">Ucapkan</button>
     <div id="err" role="alert"></div>
   </section>
@@ -115,17 +147,54 @@ const VOICES = [
   ["Orus",M],["Pulcherrima",F],["Puck",M],["Rasalgethi",M],["Sadachbia",M],["Sadaltager",M],
   ["Schedar",M],["Sulafat",F],["Umbriel",M],["Vindemiatrix",F],["Zephyr",F],["Zubenelgenubi",M]
 ];
-VOICES.forEach(([n,g]) => $("voice").add(new Option(`${n} (${g})`, n)));
-$("voice").value = "Kore";
+["voice","v1","v2"].forEach(id => VOICES.forEach(([n,g]) => $(id).add(new Option(`${n} (${g})`, n))));
+$("voice").value = "Kore"; $("v1").value = "Kore"; $("v2").value = "Puck";
 $("player").parentElement.querySelector(".wave").innerHTML =
   Array.from({length:28},(_, i)=>`<i style="--i:${i+1}"></i>`).join("");
-
 try{ const c = localStorage.getItem("manto_code"); if(c) $("code").value = c; }catch(e){}
-$("text").oninput = () => $("count").textContent = $("text").value.length.toLocaleString("id-ID");
-function showErr(msg){ const e=$("err"); e.textContent=msg; e.style.display=msg?"block":"none"; }
+
+/*PURE-START*/
+function parseDialog(raw, names){
+  const turns = [];
+  for(const line of raw.split(/\n+/)){
+    const t = line.trim(); if(!t) continue;
+    const m = t.match(/^([^:\uFF1A]{1,20})[:\uFF1A]\s*(.*)$/);
+    if(m){
+      const nm = names.find(n => n.toLowerCase() === m[1].trim().toLowerCase());
+      if(nm){ turns.push({speaker:nm, text:m[2].trim()}); continue; }
+      if(!/\s/.test(m[1].trim()))
+        throw new Error(`Nama “${m[1].trim()}” tidak ada. Gunakan ${names.join(" atau ")} di awal baris.`);
+    }
+    if(!turns.length) throw new Error(`Awali baris pertama dengan nama penutur, misalnya ${names[0]}: Halo.`);
+    turns[turns.length-1].text = (turns[turns.length-1].text + " " + t).trim();
+  }
+  const out = turns.filter(x => x.text);
+  if(!out.length) throw new Error("Naskah dialog masih kosong.");
+  return out;
+}
+
+function extractPcm(bytes, rate){
+  // Model 3.8 mengirim file WAV utuh: header di awal dan metadata (C2PA) di akhir. Ambil hanya chunk "data".
+  const tag = (p) => String.fromCharCode(bytes[p],bytes[p+1],bytes[p+2],bytes[p+3]);
+  if(bytes.length > 12 && tag(0) === "RIFF"){
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let p = 12, r = rate;
+    while(p + 8 <= bytes.length){
+      const id = tag(p); let sz = dv.getUint32(p+4, true);
+      if(id === "fmt " && p+16 <= bytes.length) r = dv.getUint32(p+12, true);
+      if(id === "data"){
+        const st = p + 8;
+        if(sz === 0 || st + sz > bytes.length) sz = bytes.length - st;
+        return { pcm: bytes.subarray(st, st+sz), rate: r };
+      }
+      p += 8 + sz + (sz & 1);
+    }
+  }
+  return { pcm: bytes, rate };
+}
 
 function trimNoiseTail(s, rate){
-  // Model kadang menambahkan semburan derau keras setelah jeda sunyi di akhir. Potong bila terdeteksi.
+  // Jaring pengaman untuk model lama: potong semburan derau keras setelah jeda sunyi di akhir.
   const fr = Math.round(rate*0.01), nf = Math.floor(s.length/fr);
   if(nf < 40) return s;
   const rms = new Float64Array(nf), hf = new Float64Array(nf);
@@ -141,10 +210,10 @@ function trimNoiseTail(s, rate){
   for(;;){
     while(A>0 && rms[A-1]>thr) A--;
     G = 0; while(A-G-1>=0 && rms[A-G-1]<=thr) G++;
-    if(G > 0 && G < 6 && A-G-1 >= 0){ A = A-G-1; continue; }   // celah pendek = satu semburan yang sama
+    if(G > 0 && G < 6 && A-G-1 >= 0){ A = A-G-1; continue; }
     break;
   }
-  const S = A - G;                                  // awal jeda sunyi sebelum semburan
+  const S = A - G;
   let h = 0, c = 0;
   for(let i=A;i<=L;i++) if(rms[i]>thr){ h += hf[i]; c++; }
   h /= Math.max(c,1);
@@ -153,17 +222,20 @@ function trimNoiseTail(s, rate){
   return s;
 }
 
-function pcmToWav(b64, rate){
-  const bin = atob(b64), n0 = bin.length >> 1;
+function pcmToWav(b64, rate0){
+  const bin = atob(b64), all = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) all[i] = bin.charCodeAt(i);
+  const { pcm, rate } = extractPcm(all, rate0);
+  const n0 = pcm.length >> 1;
   let s = new Int16Array(n0), sum = 0;
-  for(let i=0;i<n0;i++){ s[i] = ((bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8)) << 16) >> 16; sum += s[i]; }
-  const dc = Math.round(sum/n0);                       // buang offset DC
+  for(let i=0;i<n0;i++){ s[i] = ((pcm[2*i] | (pcm[2*i+1] << 8)) << 16) >> 16; sum += s[i]; }
+  const dc = n0 ? Math.round(sum/n0) : 0;
   for(let i=0;i<n0;i++) s[i] = Math.max(-32768, Math.min(32767, s[i]-dc));
   s = trimNoiseTail(s, rate);
   const n = s.length;
-  const fin = Math.min(n, Math.round(rate*0.01));      // fade-in 10 ms
-  const fout = Math.min(n, Math.round(rate*0.08));     // fade-out 80 ms
-  const pad = Math.round(rate*0.25);                   // jeda hening 250 ms
+  const fin = Math.min(n, Math.round(rate*0.01));
+  const fout = Math.min(n, Math.round(rate*0.08));
+  const pad = Math.round(rate*0.25);
   const len = (n+pad)*2, buf = new ArrayBuffer(44+len), v = new DataView(buf);
   const w = (o,str)=>[...str].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
   w(0,"RIFF"); v.setUint32(4,36+len,true); w(8,"WAVE"); w(12,"fmt ");
@@ -179,18 +251,43 @@ function pcmToWav(b64, rate){
   }
   return new Blob([buf],{type:"audio/wav"});
 }
+/*PURE-END*/
+
+let mode = "single";
+function updateCount(){ const el = mode === "single" ? $("text") : $("script"); $("count").textContent = el.value.length.toLocaleString("id-ID"); }
+function showErr(msg){ const e=$("err"); e.textContent=msg; e.style.display=msg?"block":"none"; }
+function setMode(m){
+  mode = m;
+  $("singleBox").hidden = m !== "single"; $("dialogBox").hidden = m !== "dialog";
+  $("tabSingle").setAttribute("aria-selected", String(m === "single"));
+  $("tabDialog").setAttribute("aria-selected", String(m === "dialog"));
+  updateCount(); showErr("");
+}
+$("tabSingle").onclick = () => setMode("single");
+$("tabDialog").onclick = () => setMode("dialog");
+$("text").oninput = updateCount; $("script").oninput = updateCount;
 
 $("go").onclick = async () => {
   showErr("");
-  const text = $("text").value.trim();
-  if(!text) return showErr("Teks masih kosong. Tulis dulu teks yang ingin diucapkan.");
+  let payload;
+  if(mode === "single"){
+    const text = $("text").value.trim();
+    if(!text) return showErr("Teks masih kosong. Tulis dulu teks yang ingin diucapkan.");
+    payload = { text, voice: $("voice").value, style: $("style").value.trim() };
+  }else{
+    const sp = [1,2].map(i => ({ name: $("n"+i).value.trim(), voice: $("v"+i).value, style: $("s"+i).value.trim() }));
+    if(!sp.every(s => /^[\p{L}\p{N}]{1,16}$/u.test(s.name))) return showErr("Nama penutur harus satu kata (huruf atau angka), maksimal 16 karakter.");
+    if(sp[0].name.toLowerCase() === sp[1].name.toLowerCase()) return showErr("Nama kedua penutur tidak boleh sama.");
+    try{ payload = { dialog: parseDialog($("script").value, sp.map(s => s.name)), speakers: sp }; }
+    catch(e){ return showErr(e.message); }
+  }
   const code = $("code").value.trim();
   const btn = $("go"); btn.disabled = true; btn.textContent = "Membuat suara…";
   try{
     const res = await fetch("/api/tts",{
       method:"POST",
       headers:{ "Content-Type":"application/json", "x-access-code": code },
-      body: JSON.stringify({ text, voice:$("voice").value, style:$("style").value.trim() })
+      body: JSON.stringify(payload)
     });
     let data = {}; try{ data = await res.json(); }catch(e){}
     if(!res.ok){
